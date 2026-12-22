@@ -1,0 +1,3 @@
+dist/*
+!dist/TaskBotBI.Setup.exe
+tests/run-*/
