@@ -2,6 +2,18 @@
 
 TaskBotBI es una aplicación de Windows escrita en C# y WinForms para planificar y ejecutar archivos `.bat` mediante un motor propio. Compatible con Windows 10 y 11 con .NET Framework 4.8 o superior. Ambas ediciones permiten crear tareas por usuario y ejecutarlas manualmente.
 
+## Edición PowerShell sin instalador
+
+[TaskBotBI.PowerShell.ps1](dist/TaskBotBI.PowerShell.ps1) es una implementación independiente en PowerShell con interfaz WinForms, programación propia, ejecución manual de BAT, registros de salida y bandeja del sistema. Puede ejecutarse directamente con Windows PowerShell 5.1 cuando la política del equipo lo permite. No solicita elevación ni contiene binarios de instalación.
+
+Desde la carpeta donde se guardó el script, ejecutar:
+
+```powershell
+powershell.exe -NoProfile -File .\TaskBotBI.PowerShell.ps1
+```
+
+El botón **Inicio automático** permite crear o retirar un acceso directo en la carpeta Inicio de Windows de la cuenta actual. La sesión debe permanecer iniciada. Los datos quedan en `%LOCALAPPDATA%\TaskBotBI\ScriptData`, separados de las ediciones compiladas. El sistema de seguridad y la política de ejecución de Windows deben permitir la ejecución del script. El código fuente está disponible para revisión y firma por el responsable de seguridad.
+
 ## Edición Bandeja (3.0)
 
 Descargar [TaskBotBI.Tray.msi](dist/TaskBotBI.Tray.msi). Es un instalador estándar de Windows Installer con instalación individual por usuario, sin registro de servicios ni solicitud de contraseña de Windows. La [huella SHA-256](dist/TaskBotBI.Tray.msi.sha256) permite comprobar la integridad del archivo descargado.
