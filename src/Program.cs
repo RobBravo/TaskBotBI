@@ -4,7 +4,9 @@ using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Security.Principal;
+#if !TRAY
 using System.ServiceProcess;
+#endif
 using System.Threading;
 using System.Windows.Forms;
 
@@ -15,18 +17,41 @@ namespace TaskBotBI
         [STAThread]
         private static int Main(string[] args)
         {
+#if !TRAY
             if (args.Length == 3 && args[0] == "--service") { ServiceBase.Run(new TaskBotService(args[1], args[2])); return 0; }
             if (args.Length == 3 && args[0] == "--worker") return TaskBotService.RunWorker(args[1], args[2]);
+#endif
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             string sid = WindowsIdentity.GetCurrent().User.Value;
+            string openEvent = @"Local\TaskBotBI-Open-" + sid;
             bool first;
             using (var mutex = new Mutex(true, @"Global\TaskBotBI-" + sid, out first))
             {
-                if (!first) { if (!args.Contains("--tray")) MessageBox.Show("TaskBotBI ya se está ejecutando. Abra su icono en el área de notificación.", "TaskBotBI"); return 0; }
+                if (!first)
+                {
+                    if (!args.Contains("--tray"))
+                    {
+                        EventWaitHandle signal;
+                        if (EventWaitHandle.TryOpenExisting(openEvent, out signal)) { using (signal) signal.Set(); }
+                        else MessageBox.Show("TaskBotBI ya se está ejecutando en otra sesión. Abra su icono en el área de notificación.", "TaskBotBI");
+                    }
+                    return 0;
+                }
                 try
                 {
-                    Application.Run(new MainForm(new ServiceClient(sid), args.Contains("--tray")));
+                    using (var signal = new EventWaitHandle(false, EventResetMode.AutoReset, openEvent))
+                    {
+#if TRAY
+                    // A previously installed service must be removed before sharing its task store.
+                    using (var service = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\TaskBotBI-" + sid))
+                        if (service != null) throw new InvalidOperationException("La edición Servicio de TaskBotBI sigue instalada. Desinstálela desde Aplicaciones instaladas antes de usar la edición Bandeja. Si Windows solicita un reinicio, complételo. Sus tareas se conservarán.");
+                    string data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TaskBotBI", "Data");
+                    Application.Run(new MainForm(new LocalTaskClient(new TaskStore(data)), args.Contains("--tray"), signal));
+#else
+                    Application.Run(new MainForm(new ServiceClient(sid), args.Contains("--tray"), signal));
+#endif
+                    }
                 }
                 catch (Exception error) { MessageBox.Show(error.Message, "TaskBotBI - Error", MessageBoxButtons.OK, MessageBoxIcon.Error); }
             }
@@ -36,17 +61,20 @@ namespace TaskBotBI
 
     internal sealed class MainForm : Form
     {
-        private readonly ServiceClient engine;
+        private readonly ITaskClient engine;
         private readonly DataGridView grid = new DataGridView();
         private readonly NotifyIcon tray;
         private readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
         private readonly Label status = new Label();
         private bool exiting;
         private readonly bool startHidden;
+        private readonly EventWaitHandle openSignal;
+        private bool hiding;
 
-        public MainForm(ServiceClient engine, bool startHidden)
+        public MainForm(ITaskClient engine, bool startHidden, EventWaitHandle openSignal)
         {
             this.engine = engine; this.startHidden = startHidden;
+            this.openSignal = openSignal;
             Text = "TaskBotBI | Tareas programadas"; Size = new Size(1080, 620); MinimumSize = new Size(790, 430);
             StartPosition = FormStartPosition.CenterScreen; Font = new Font("Segoe UI", 10); BackColor = Color.FromArgb(244, 247, 250);
             var layout = new TableLayoutPanel { Dock = DockStyle.Fill, RowCount = 4, ColumnCount = 1, Padding = new Padding(20) };
@@ -73,12 +101,19 @@ namespace TaskBotBI
             grid.Columns.Add("name", "Tarea"); grid.Columns.Add("frequency", "Frecuencia"); grid.Columns.Add("next", "Próxima ejecución"); grid.Columns.Add("last", "Última ejecución"); grid.Columns.Add("status", "Estado");
             grid.CellDoubleClick += (sender, args) => { if (args.RowIndex >= 0) Guard(() => Edit(Selected())); };
             layout.Controls.Add(grid, 0, 2); status.Dock = DockStyle.Fill; status.TextAlign = ContentAlignment.MiddleLeft; layout.Controls.Add(status, 0, 3);
-            var menu = new ContextMenuStrip(); menu.Items.Add("Abrir TaskBotBI", null, (s, e) => ShowWindow()); menu.Items.Add("Actualizar estado", null, (s, e) => Tick()); menu.Items.Add("Salir de la interfaz", null, (s, e) => ExitApp());
+            var menu = new ContextMenuStrip(); menu.Items.Add("Abrir TaskBotBI", null, (s, e) => ShowWindow()); menu.Items.Add("Actualizar estado", null, (s, e) => Tick());
+#if TRAY
+            menu.Items.Add("Salir de TaskBotBI", null, (s, e) => ExitApp());
+#else
+            menu.Items.Add("Salir de la interfaz", null, (s, e) => ExitApp());
+#endif
             tray = new NotifyIcon { Icon = SystemIcons.Application, Text = "TaskBotBI", Visible = true, ContextMenuStrip = menu };
             tray.DoubleClick += (s, e) => ShowWindow(); Icon = SystemIcons.Application;
             timer.Interval = 2000; timer.Tick += (s, e) => Tick(); timer.Start(); RefreshGrid();
-            Shown += (s, e) => { if (this.startHidden) Hide(); Tick(); };
-            FormClosing += (s, e) => { if (!exiting && e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Hide(); } };
+            if (startHidden) { WindowState = FormWindowState.Minimized; ShowInTaskbar = false; }
+            Shown += (s, e) => { if (this.startHidden) HideToTray(); Tick(); };
+            Resize += (s, e) => { if (WindowState == FormWindowState.Minimized) HideToTray(); };
+            FormClosing += (s, e) => { if (!exiting && e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; HideToTray(); } };
             FormClosed += (s, e) => { timer.Stop(); tray.Dispose(); };
         }
 
@@ -97,8 +132,9 @@ namespace TaskBotBI
 
         private void Tick()
         {
+            if (openSignal != null && openSignal.WaitOne(0)) ShowWindow();
             try { engine.Refresh(); RefreshGrid(); }
-            catch (Exception error) { status.Text = "Servicio no disponible: " + error.Message + " | Compruebe Servicios de Windows."; }
+            catch (Exception error) { status.Text = "Error de conexión o ejecución: " + error.Message; }
         }
 
         private ScheduledTask Selected()
@@ -118,7 +154,7 @@ namespace TaskBotBI
                 grid.Rows[index].Tag = task.Id;
                 if (task.Id == selected) grid.CurrentCell = grid.Rows[index].Cells[0];
             }
-            status.Text = (engine.Online ? "Servicio activo" : "Conectando al servicio") + "   |   " + engine.Tasks.Count + " tareas   |   " + (engine.EngineError ?? "Ejecución programada incluso con la sesión cerrada.");
+            status.Text = engine.Tasks.Count + " tareas   |   " + engine.StatusText;
         }
 
         private static string Display(DateTime? date) { return date.HasValue ? date.Value.ToLocalTime().ToString("dd/MM/yyyy HH:mm") : "—"; }
@@ -127,9 +163,20 @@ namespace TaskBotBI
             if (original != null && engine.IsRunning(original.Id)) throw new InvalidOperationException("La tarea está en ejecución.");
             using (var editor = new TaskEditor(original)) if (editor.ShowDialog(this) == DialogResult.OK) engine.SaveTask(editor.Task);
         }
-        private void ShowWindow() { Show(); WindowState = FormWindowState.Normal; Activate(); }
+        private void HideToTray()
+        {
+            if (hiding) return;
+            hiding = true;
+            try { Hide(); ShowInTaskbar = false; }
+            finally { hiding = false; }
+        }
+        private void ShowWindow() { WindowState = FormWindowState.Normal; ShowInTaskbar = true; Show(); Activate(); }
         private void ExitApp()
         {
+            if (!engine.CanExit) { MessageBox.Show("Hay tareas en ejecución. Espere a que terminen antes de salir.", Text); return; }
+#if TRAY
+            if (engine.Tasks.Any(t => t.Enabled) && MessageBox.Show("Las tareas programadas se pausarán hasta que vuelva a abrir TaskBotBI. ¿Salir?", Text, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+#endif
             exiting = true; Close();
         }
 

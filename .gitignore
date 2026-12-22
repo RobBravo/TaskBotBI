@@ -1,3 +1,5 @@
 dist/*
 !dist/TaskBotBI.Setup.exe
+!dist/TaskBotBI.Tray.msi
+!dist/TaskBotBI.Tray.msi.sha256
 tests/run-*/

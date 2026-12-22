@@ -7,7 +7,7 @@ $out = Join-Path $root 'dist'
 New-Item -ItemType Directory -Force $out | Out-Null
 $refs = @('mscorlib','System','System.Core','System.Drawing','System.Windows.Forms','System.Xml','Microsoft.CSharp','System.ServiceProcess') | ForEach-Object { '/reference:' + (Join-Path $framework ($_ + '.dll')) }
 $common = @('/nologo','/noconfig','/nostdlib+','/optimize+','/warn:4','/codepage:65001','/target:winexe','/platform:anycpu',('/win32manifest:' + (Join-Path $root 'src\app.manifest'))) + $refs
-$sources = @('Program.cs','TaskModel.cs','Engine.cs','TaskEditor.cs','WindowsService.cs','ServiceChannel.cs','ServiceClient.cs') | ForEach-Object { Join-Path $root ('src\' + $_) }
+$sources = @('Program.cs','TaskModel.cs','Engine.cs','TaskEditor.cs','TaskClient.cs','WindowsService.cs','ServiceChannel.cs','ServiceClient.cs') | ForEach-Object { Join-Path $root ('src\' + $_) }
 $app = Join-Path $out 'TaskBotBI.exe'
 & $compiler @common "/out:$app" @sources
 if ($LASTEXITCODE -ne 0) { throw 'La compilación de TaskBotBI falló.' }

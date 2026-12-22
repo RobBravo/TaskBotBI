@@ -1,8 +1,22 @@
 # TaskBotBI
 
-TaskBotBI es una aplicación de Windows escrita en C# y WinForms para planificar y ejecutar archivos `.bat` mediante un servicio de Windows y un motor propio. Compatible con Windows 10 y 11 con .NET Framework 4.8 o superior.
+TaskBotBI es una aplicación de Windows escrita en C# y WinForms para planificar y ejecutar archivos `.bat` mediante un motor propio. Compatible con Windows 10 y 11 con .NET Framework 4.8 o superior. Ambas ediciones permiten crear tareas por usuario y ejecutarlas manualmente.
 
-## Instalación
+## Edición Bandeja (3.0)
+
+Descargar [TaskBotBI.Tray.msi](dist/TaskBotBI.Tray.msi). Es un instalador estándar de Windows Installer con instalación individual por usuario, sin registro de servicios ni solicitud de contraseña de Windows. La [huella SHA-256](dist/TaskBotBI.Tray.msi.sha256) permite comprobar la integridad del archivo descargado.
+
+1. Ejecutar el MSI desde la cuenta que creará las tareas.
+2. Abrir **TaskBotBI Tray** desde el menú Inicio. En los siguientes inicios de sesión, Windows lo iniciará automáticamente minimizado en el área de notificación.
+3. Crear tareas y utilizar **Ejecutar ahora** para probarlas. Minimizar o cerrar la ventana mantiene activo el motor. El icono de la bandeja permite abrir la ventana o salir de la aplicación.
+
+Esta edición requiere que la sesión permanezca iniciada. Puede ejecutar tareas aun cuando la pantalla esté bloqueada. Durante un cierre de sesión o apagado, las tareas pendientes esperan hasta que vuelva a iniciar sesión.
+
+La configuración y los registros se guardan en `%LOCALAPPDATA%\TaskBotBI\Data`. Si instaló la edición Servicio, desinstálela primero para evitar que ambos motores administren las mismas tareas. Si Windows solicita reiniciar el equipo, complete el reinicio antes de abrir la edición Bandeja. Salga de TaskBotBI desde su icono antes de actualizar o desinstalar la aplicación. Los datos se conservan al desinstalar cualquiera de las ediciones.
+
+El MSI utiliza las funciones estándar de Windows Installer para copiar la aplicación, crear el acceso directo del menú Inicio y registrar su inicio automático. No contiene un ejecutable de instalación personalizado. Los binarios aún carecen de firma Authenticode, y las detecciones incorrectas de antivirus deben remitirse al proveedor correspondiente para su análisis.
+
+## Edición Servicio (2.0)
 
 1. Descargar [TaskBotBI.Setup.exe](dist/TaskBotBI.Setup.exe) y ejecutarlo desde la cuenta de Windows que utilizará las tareas.
 2. Confirmar la solicitud de elevación de Windows y proporcionar la contraseña de la cuenta que ejecutará el servicio. Debe usarse la contraseña de Windows, no el PIN de Windows Hello.
@@ -19,9 +33,9 @@ Para desinstalar, buscar TaskBotBI en Aplicaciones instaladas. Cerrar primero la
 
 En **Nueva tarea**, indicar nombre, ruta absoluta del BAT y fecha/hora inicial. Seleccionar una ejecución única o la repetición cada cierto número de minutos, horas, días o semanas. La carpeta de trabajo es opcional. Se puede ejecutar manualmente, editar, pausar, eliminar o ver el registro de la última ejecución.
 
-Las tareas se ejecutan en segundo plano con la identidad de la cuenta registrada en el servicio, incluso cuando el usuario cierra sesión. El equipo debe permanecer encendido.
+En ambas ediciones las tareas se ejecutan en segundo plano con la identidad de la cuenta de Windows. La edición Bandeja requiere una sesión iniciada y la edición Servicio también funciona con la sesión cerrada. El equipo debe permanecer encendido.
 
-**Prueba manual:** seleccionar la tarea y pulsar **Ejecutar ahora**. El servicio ejecutará el BAT inmediatamente con las mismas condiciones que una ejecución programada. La próxima ocurrencia se conserva, salvo que coincida con una ejecución activa. En **Ver registro** se puede consultar la salida, y en la columna Estado se muestra el código de salida.
+**Prueba manual:** seleccionar la tarea y pulsar **Ejecutar ahora**. El motor ejecutará el BAT inmediatamente con las mismas condiciones que una ejecución programada. La próxima ocurrencia se conserva, salvo que coincida con una ejecución activa. En **Ver registro** se puede consultar la salida, y en la columna Estado se muestra el código de salida.
 
 - Para carpetas de red, usar rutas UNC como `\\servidor\carpeta\proceso.bat`. Las unidades mapeadas de una sesión interactiva pueden no estar visibles en el servicio.
 - Para scripts Python, utilizar el ejecutable Python del entorno apropiado dentro del BAT, idealmente mediante su ruta absoluta.
@@ -48,7 +62,18 @@ exit /b %errorlevel%
 
 ## Compilación y pruebas
 
-Con PowerShell y el paquete de desarrollo .NET Framework 4.8 instalado:
+Para compilar la edición Bandeja con PowerShell y el paquete de desarrollo .NET Framework 4.8 instalado:
+
+```powershell
+.\build-tray.ps1
+.\build-msi.ps1
+.\test-tray.ps1
+.\tests\VerifyMsi.ps1
+```
+
+La compilación genera `dist/TaskBotBI.Tray.exe` y `dist/TaskBotBI.Tray.msi`. El MSI contiene la aplicación en un gabinete estándar de Windows Installer.
+
+Para compilar la edición Servicio:
 
 ```powershell
 .\build.ps1

@@ -3,12 +3,14 @@ using System.Linq;
 
 namespace TaskBotBI
 {
-    internal sealed class ServiceClient
+    internal sealed class ServiceClient : ITaskClient
     {
         private readonly string sid;
         public List<ScheduledTask> Tasks { get; private set; }
         public string EngineError { get; private set; }
         public bool Online { get; private set; }
+        public bool CanExit { get { return true; } }
+        public string StatusText { get { return (Online ? "Servicio activo" : "Conectando al servicio") + " | " + (EngineError ?? "Ejecución programada incluso con la sesión cerrada."); } }
 
         public ServiceClient(string sid) { this.sid = sid; Tasks = new List<ScheduledTask>(); }
         private void Send(ServiceRequest request)
